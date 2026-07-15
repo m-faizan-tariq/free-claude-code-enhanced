@@ -22,6 +22,7 @@ _EXPECTED_PROVIDER_ORDER: tuple[str, ...] = (
     "openmodel",
     "freellmapi",
     "modelscope",
+    "cloudflare",
     "kiro",
     "nous_portal",
     "lmstudio",

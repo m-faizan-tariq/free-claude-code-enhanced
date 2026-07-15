@@ -74,3 +74,41 @@ class TestOpenRouterMultiKeySettings:
         )
         with pytest.raises(ValidationError):
             Settings()
+
+
+class TestNvidiaNimMultiKeySettings:
+    def test_nvidia_nim_api_keys_roundtrip(self, monkeypatch):
+        keys_json = json.dumps([{"label": "Key 1", "api_key": "nvapi-test-key-1"}])
+        monkeypatch.setenv("NVIDIA_NIM_API_KEYS", keys_json)
+        settings = Settings()
+        parsed = json.loads(settings.nvidia_nim_api_keys)
+        assert parsed == [{"label": "Key 1", "api_key": "nvapi-test-key-1"}]
+
+    def test_missing_nvidia_nim_api_keys_no_error(self, monkeypatch):
+        monkeypatch.delenv("NVIDIA_NIM_API_KEYS", raising=False)
+        settings = Settings()
+        assert json.loads(settings.nvidia_nim_api_keys) == []
+
+    def test_invalid_json_nvidia_nim_api_keys_raises(self, monkeypatch):
+        monkeypatch.setenv("NVIDIA_NIM_API_KEYS", "bad-json")
+        with pytest.raises(ValidationError):
+            Settings()
+
+
+class TestOpenCodeMultiKeySettings:
+    def test_opencode_api_keys_roundtrip(self, monkeypatch):
+        keys_json = json.dumps([{"label": "Token 1", "api_key": "oc-test-key-1"}])
+        monkeypatch.setenv("OPENCODE_API_KEYS", keys_json)
+        settings = Settings()
+        parsed = json.loads(settings.opencode_api_keys)
+        assert parsed == [{"label": "Token 1", "api_key": "oc-test-key-1"}]
+
+    def test_missing_opencode_api_keys_no_error(self, monkeypatch):
+        monkeypatch.delenv("OPENCODE_API_KEYS", raising=False)
+        settings = Settings()
+        assert json.loads(settings.opencode_api_keys) == []
+
+    def test_invalid_json_opencode_api_keys_raises(self, monkeypatch):
+        monkeypatch.setenv("OPENCODE_API_KEYS", "bad-json")
+        with pytest.raises(ValidationError):
+            Settings()

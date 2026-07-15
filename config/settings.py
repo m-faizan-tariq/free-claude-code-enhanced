@@ -102,6 +102,13 @@ class Settings(BaseSettings):
     # Same key from opencode.ai/auth; zen uses prefix ``opencode/``, Go uses ``opencode_go/``.
     opencode_api_key: str = Field(default="", validation_alias="OPENCODE_API_KEY")
 
+    # ==================== OpenCode Zen Multi-Key Rotation ====================
+    opencode_api_keys: str = Field(
+        default="[]",
+        validation_alias="OPENCODE_API_KEYS",
+        description="JSON list of {label, api_key} for multi-key OpenCode Zen rotation",
+    )
+
     # ==================== Z.ai Config ====================
     zai_api_key: str = Field(default="", validation_alias="ZAI_API_KEY")
 
@@ -171,6 +178,13 @@ class Settings(BaseSettings):
 
     # ==================== NVIDIA NIM Config ====================
     nvidia_nim_api_key: str = ""
+
+    # ==================== NVIDIA NIM Multi-Key Rotation ====================
+    nvidia_nim_api_keys: str = Field(
+        default="[]",
+        validation_alias="NVIDIA_NIM_API_KEYS",
+        description="JSON list of {label, api_key} for multi-key NVIDIA NIM rotation",
+    )
 
     # ==================== LM Studio Config ====================
     lm_studio_base_url: str = Field(
@@ -599,6 +613,8 @@ class Settings(BaseSettings):
         "openrouter_api_keys",
         "openmodel_api_keys",
         "cloudflare_api_keys",
+        "opencode_api_keys",
+        "nvidia_nim_api_keys",
         mode="before",
     )
     @classmethod

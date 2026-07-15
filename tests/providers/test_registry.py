@@ -79,6 +79,8 @@ def _make_settings(**overrides):
     mock.gemini_api_keys = "[]"
     mock.openrouter_api_keys = "[]"
     mock.openmodel_api_keys = "[]"
+    mock.nvidia_nim_api_keys = "[]"
+    mock.opencode_api_keys = "[]"
     mock.openmodel_api_key = "test_openmodel_key"
     mock.openmodel_proxy = ""
     for key, value in overrides.items():

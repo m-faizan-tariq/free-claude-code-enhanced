@@ -34,8 +34,15 @@ PROVIDER_DESCRIPTORS: dict[str, ProviderDescriptor] = PROVIDER_CATALOG
 
 def _create_nvidia_nim(config: ProviderConfig, settings: Settings) -> BaseProvider:
     from providers.nvidia_nim import NvidiaNimProvider
+    from providers.rotation import RotationConfig
 
-    return NvidiaNimProvider(config, nim_settings=settings.nim)
+    rotation = RotationConfig(
+        settings.nvidia_nim_api_keys,
+        single_key=config.api_key,
+    )
+    return NvidiaNimProvider(
+        config, nim_settings=settings.nim, rotation_config=rotation
+    )
 
 
 def _create_open_router(config: ProviderConfig, settings: Settings) -> BaseProvider:
@@ -99,16 +106,28 @@ def _create_wafer(config: ProviderConfig, _settings: Settings) -> BaseProvider:
     return WaferProvider(config)
 
 
-def _create_opencode(config: ProviderConfig, _settings: Settings) -> BaseProvider:
+def _create_opencode(config: ProviderConfig, settings: Settings) -> BaseProvider:
     from providers.opencode import OpenCodeProvider
+    from providers.rotation import RotationConfig
 
-    return OpenCodeProvider(config)
+    rotation = RotationConfig(
+        settings.opencode_api_keys,
+        single_key=config.api_key,
+    )
+    return OpenCodeProvider(config, rotation_config=rotation)
 
 
-def _create_opencode_go(config: ProviderConfig, _settings: Settings) -> BaseProvider:
+def _create_opencode_go(config: ProviderConfig, settings: Settings) -> BaseProvider:
     from providers.opencode import OpenCodeProvider
+    from providers.rotation import RotationConfig
 
-    return OpenCodeProvider(config, provider_name="OPENCODE_GO")
+    rotation = RotationConfig(
+        settings.opencode_api_keys,
+        single_key=config.api_key,
+    )
+    return OpenCodeProvider(
+        config, provider_name="OPENCODE_GO", rotation_config=rotation
+    )
 
 
 def _create_zai(config: ProviderConfig, _settings: Settings) -> BaseProvider:

@@ -1,14 +1,18 @@
 """NVIDIA NIM provider implementation."""
 
+from __future__ import annotations
+
 import json
 from typing import Any
 
+import httpx
 import openai
 from loguru import logger
 
 from config.nim import NimSettings
 from providers.base import ProviderConfig
 from providers.defaults import NVIDIA_NIM_DEFAULT_BASE
+from providers.rotation import RotationConfig
 from providers.transports.openai_chat import OpenAIChatTransport
 
 from .request import (
@@ -24,7 +28,13 @@ from .request import (
 class NvidiaNimProvider(OpenAIChatTransport):
     """NVIDIA NIM provider using official OpenAI client."""
 
-    def __init__(self, config: ProviderConfig, *, nim_settings: NimSettings):
+    def __init__(
+        self,
+        config: ProviderConfig,
+        *,
+        nim_settings: NimSettings,
+        rotation_config: RotationConfig | None = None,
+    ):
         super().__init__(
             config,
             provider_name="NIM",
@@ -32,6 +42,7 @@ class NvidiaNimProvider(OpenAIChatTransport):
             api_key=config.api_key,
         )
         self._nim_settings = nim_settings
+        self._rotation_config = rotation_config or RotationConfig("[]")
 
     def _build_request_body(
         self, request: Any, thinking_enabled: bool | None = None
@@ -89,3 +100,51 @@ class NvidiaNimProvider(OpenAIChatTransport):
             return retry_body
 
         return None
+
+    async def _create_stream(self, body: dict) -> tuple[Any, dict]:
+        pool_size = (
+            len(self._rotation_config._pool) if self._rotation_config.enabled else 1
+        )
+        last_error: Exception | None = None
+        for _ in range(pool_size):
+            step = (
+                self._rotation_config.next_key()
+                if self._rotation_config.enabled
+                else None
+            )
+            if step is not None:
+                self._client.api_key = step.api_key
+            try:
+                return await super()._create_stream(body)
+            except Exception as exc:
+                if step is not None:
+                    if (
+                        isinstance(exc, httpx.HTTPStatusError)
+                        and exc.response is not None
+                    ):
+                        status_code = exc.response.status_code
+                        self._rotation_config.log_attempt(
+                            step,
+                            model=body.get("model", ""),
+                            provider="NIM",
+                            status=status_code,
+                        )
+                    elif isinstance(exc, httpx.RequestError):
+                        self._rotation_config.log_attempt(
+                            step,
+                            model=body.get("model", ""),
+                            provider="NIM",
+                            error="connection_error",
+                        )
+                    else:
+                        self._rotation_config.log_attempt(
+                            step,
+                            model=body.get("model", ""),
+                            provider="NIM",
+                            error=f"{type(exc).__name__}",
+                        )
+                last_error = exc
+                continue
+        if last_error is None:
+            last_error = RuntimeError("all rotation attempts failed without exception")
+        raise last_error

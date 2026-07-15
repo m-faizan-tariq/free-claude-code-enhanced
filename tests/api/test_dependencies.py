@@ -71,6 +71,8 @@ def _make_mock_settings(**overrides):
     mock.nim = NimSettings()
     mock.gemini_api_keys = "[]"
     mock.openrouter_api_keys = "[]"
+    mock.nvidia_nim_api_keys = "[]"
+    mock.opencode_api_keys = "[]"
     mock.http_read_timeout = 300.0
     mock.http_write_timeout = 10.0
     mock.http_connect_timeout = 10.0

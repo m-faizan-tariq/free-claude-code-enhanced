@@ -432,6 +432,15 @@ FIELDS: tuple[ConfigFieldSpec, ...] = (
         advanced=True,
     ),
     ConfigFieldSpec(
+        "NVIDIA_NIM_API_KEYS",
+        "Keys",
+        "nvidia_nim_keys",
+        "key_list",
+        settings_attr="nvidia_nim_api_keys",
+        default="[]",
+        description="Add API keys from multiple NVIDIA NIM accounts for round-robin rotation.",
+    ),
+    ConfigFieldSpec(
         "OPENROUTER_PROXY",
         "OpenRouter Proxy",
         "providers",
@@ -502,6 +511,15 @@ FIELDS: tuple[ConfigFieldSpec, ...] = (
         settings_attr="opencode_proxy",
         secret=True,
         advanced=True,
+    ),
+    ConfigFieldSpec(
+        "OPENCODE_API_KEYS",
+        "Keys",
+        "opencode_keys",
+        "key_list",
+        settings_attr="opencode_api_keys",
+        default="[]",
+        description="Add API keys from multiple OpenCode Zen accounts for round-robin rotation.",
     ),
     ConfigFieldSpec(
         "OPENCODE_GO_PROXY",
