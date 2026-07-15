@@ -35,6 +35,7 @@ def _settings(
     wafer_api_key: str = "",
     opencode_api_key: str = "",
     zai_api_key: str = "",
+    nous_portal_api_key: str = "",
 ) -> Settings:
     return Settings.model_construct(
         model=model,
@@ -47,6 +48,7 @@ def _settings(
         wafer_api_key=wafer_api_key,
         opencode_api_key=opencode_api_key,
         zai_api_key=zai_api_key,
+        nous_portal_api_key=nous_portal_api_key,
         log_api_error_tracebacks=False,
     )
 
@@ -448,6 +450,7 @@ async def test_registry_refresh_model_list_cache_uses_configured_remote_keys_and
     settings = _settings(
         model="lmstudio/local-qwen",
         open_router_api_key="open-router-key",
+        nous_portal_api_key="",
     )
 
     await registry.refresh_model_list_cache(settings)
@@ -467,6 +470,7 @@ async def test_registry_refresh_model_list_cache_keeps_prior_cache_on_failure() 
     settings = _settings(
         model="nvidia_nim/cached-model",
         nvidia_nim_api_key="nim-key",
+        nous_portal_api_key="",
     )
 
     await registry.refresh_model_list_cache(settings)

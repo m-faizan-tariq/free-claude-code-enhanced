@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import webbrowser
 from pathlib import Path
-
-from config.paths import config_dir_path
-from config.settings import get_settings
 
 import uvicorn
 
@@ -74,14 +73,12 @@ def _sync_opencode_models() -> None:
     )
     if not Path(script).is_file():
         return
-    try:
+    with contextlib.suppress(Exception):
         subprocess.run(
             [sys.executable, script],
             capture_output=True,
             timeout=30,
         )
-    except Exception:
-        pass
 
 
 def _admin_browser_open_enabled() -> bool:

@@ -349,6 +349,15 @@ FIELDS: tuple[ConfigFieldSpec, ...] = (
         description="Cloudflare Workers AI API token (create at dash.cloudflare.com/profile/api-tokens).",
     ),
     ConfigFieldSpec(
+        "CLOUDFLARE_PROXY",
+        "Cloudflare Proxy",
+        "providers",
+        "secret",
+        settings_attr="cloudflare_proxy",
+        secret=True,
+        advanced=True,
+    ),
+    ConfigFieldSpec(
         "KIRO_ENABLED",
         "Kiro (kiro-gateway)",
         "providers",
