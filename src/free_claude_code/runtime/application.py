@@ -14,6 +14,7 @@ import free_claude_code.cli.managed as cli_managed
 import free_claude_code.messaging.session as messaging_session
 import free_claude_code.messaging.workflow as messaging_workflow_module
 from free_claude_code.application.errors import ApplicationUnavailableError
+from free_claude_code.application.model_metadata import ProviderModelRefreshResult
 from free_claude_code.application.ports import StopResult
 from free_claude_code.config.admin.persistence import (
     PreparedAdminUpdate,
@@ -137,7 +138,7 @@ class ApplicationRuntime:
         logger.info("Starting Claude Code Proxy...")
         try:
             warn_if_process_auth_token(self.settings)
-            await self._validate_configured_models_best_effort()
+            await self.provider_manager.warm_referenced_model_cache()
             self.provider_manager.start_model_list_refresh()
             await self._start_messaging_if_configured()
             logging.getLogger("uvicorn.error").info(
@@ -244,14 +245,8 @@ class ApplicationRuntime:
             "models": sorted(info.model_id for info in infos),
         }
 
-    async def refresh_models(self) -> dict[str, Any]:
-        await self.provider_manager.refresh_model_list_cache()
-        return {
-            "cached_models": {
-                provider_id: sorted(model_ids)
-                for provider_id, model_ids in self.provider_manager.cached_model_ids().items()
-            }
-        }
+    async def refresh_models(self) -> ProviderModelRefreshResult:
+        return await self.provider_manager.refresh_model_list_cache()
 
     async def request_restart(self) -> None:
         callback = self._restart_callback
@@ -290,17 +285,6 @@ class ApplicationRuntime:
             "admin_url": local_admin_url(settings) if automatic else None,
             "fields": list(fields),
         }
-
-    async def _validate_configured_models_best_effort(self) -> None:
-        try:
-            await self.provider_manager.validate_configured_models()
-        except ApplicationUnavailableError as exc:
-            logger.warning(
-                "Configured provider model validation failed during startup; "
-                "server will continue and requests will fail at provider resolution "
-                "when config is incomplete. {}",
-                exc.message,
-            )
 
     async def _start_messaging_if_configured(self) -> None:
         try:

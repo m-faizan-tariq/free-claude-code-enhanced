@@ -3,6 +3,7 @@ const state = {
   fields: new Map(),
   localStatus: new Map(),
   modelOptions: [],
+  modelComboboxes: new Set(),
   activeView: "providers",
 };
 
@@ -19,7 +20,7 @@ const VIEW_GROUPS = [
     id: "model_config",
     label: "Model Config",
     title: "Model Config",
-    sections: ["models", "thinking", "web_tools"],
+    sections: ["models", "reasoning", "web_tools"],
     containerId: "modelConfigSections",
   },
   {
@@ -59,7 +60,7 @@ function sourceText(field) {
 
 function statusClass(status) {
   if (["configured", "reachable", "running"].includes(status)) return "ok";
-  if (["missing_key", "missing_url", "unknown"].includes(status)) return "warn";
+  if (["missing_key", "missing_config", "missing_url", "unknown"].includes(status)) return "warn";
   if (["offline", "error"].includes(status)) return "error";
   return "neutral";
 }
@@ -68,6 +69,7 @@ async function api(path, options = {}) {
   const response = await fetch(path, {
     headers: { "Content-Type": "application/json", ...(options.headers || {}) },
     ...options,
+    cache: "no-store",
   });
   if (!response.ok) {
     throw new Error(`${response.status} ${response.statusText}`);
@@ -84,6 +86,7 @@ async function load() {
   renderProviders(config.provider_status);
   renderSections(config.sections, config.fields);
   byId("configPath").textContent = config.paths.managed;
+  await hydrateModelOptions();
   await validate(false);
   await refreshLocalStatus();
   updateDirtyState();
@@ -159,7 +162,7 @@ function renderProviders(providerStatus) {
     meta.textContent =
       provider.kind === "local"
         ? provider.base_url || "No local URL configured"
-        : provider.credential_env;
+        : provider.configuration;
 
     const button = document.createElement("button");
     button.type = "button";
@@ -184,6 +187,7 @@ function updateProviderCard(providerId, status, label, metaText) {
 }
 
 function renderSections(sections, fields) {
+  state.modelComboboxes.clear();
   VIEW_GROUPS.forEach((view) => {
     byId(view.containerId).innerHTML = "";
   });
@@ -210,6 +214,14 @@ function renderSections(sections, fields) {
       const heading = document.createElement("div");
       heading.className = "section-heading";
       heading.innerHTML = `<div><h3>${section.label}</h3><p>${section.description}</p></div>`;
+      if (section.id === "models") {
+        const refreshButton = document.createElement("button");
+        refreshButton.type = "button";
+        refreshButton.className = "secondary-button";
+        refreshButton.textContent = "Refresh models";
+        refreshButton.addEventListener("click", () => refreshModelOptions(refreshButton));
+        heading.appendChild(refreshButton);
+      }
       sectionEl.appendChild(heading);
 
       const grid = document.createElement("div");
@@ -261,11 +273,24 @@ function renderField(field) {
   input.dataset.original = field.value || "";
   input.dataset.secret = field.secret ? "true" : "false";
   input.dataset.configured = field.configured ? "true" : "false";
+  input.dataset.fieldType = field.type;
   input.disabled = field.locked;
   input.addEventListener("input", updateDirtyState);
   input.addEventListener("change", updateDirtyState);
+  if (field.type === "optional_model") {
+    input.addEventListener("blur", () => {
+      if (!input.value.trim() || input.value.trim().toLowerCase() === "none") {
+        input.value = "None";
+        updateDirtyState();
+      }
+    });
+  }
 
-  wrapper.append(label, input);
+  const control =
+    field.type === "model" || field.type === "optional_model"
+      ? new ModelCombobox(input, field).element
+      : input;
+  wrapper.append(label, control);
   if (field.description) {
     const description = document.createElement("div");
     description.className = "field-description";
@@ -284,21 +309,12 @@ function inputForField(field) {
     return input;
   }
 
-  if (field.type === "tri_boolean") {
-    const select = document.createElement("select");
-    [
-      ["", "Inherit"],
-      ["true", "Enabled"],
-      ["false", "Disabled"],
-    ].forEach(([value, label]) => select.appendChild(option(value, label)));
-    select.value = field.value || "";
-    return select;
-  }
-
   if (field.type === "select") {
     const select = document.createElement("select");
-    field.options.forEach((value) => select.appendChild(option(value, value)));
-    select.value = field.value || field.options[0] || "";
+    field.options.forEach((item) =>
+      select.appendChild(option(item.value, item.label)),
+    );
+    select.value = field.value || field.options[0]?.value || "";
     return select;
   }
 
@@ -306,6 +322,14 @@ function inputForField(field) {
     const textarea = document.createElement("textarea");
     textarea.value = field.value || "";
     return textarea;
+  }
+
+  if (field.type === "model" || field.type === "optional_model") {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.value = field.value || (field.type === "optional_model" ? "None" : "");
+    input.autocomplete = "off";
+    return input;
   }
 
   const input = document.createElement("input");
@@ -320,10 +344,187 @@ function inputForField(field) {
   } else {
     input.value = field.value || "";
   }
-  if (field.key.startsWith("MODEL")) {
-    input.setAttribute("list", "model-options");
-  }
   return input;
+}
+
+class ModelCombobox {
+  constructor(input, field) {
+    this.input = input;
+    this.fieldType = field.type;
+    this.activeIndex = -1;
+    this.query = "";
+
+    this.element = document.createElement("div");
+    this.element.className = "model-combobox";
+    this.listbox = document.createElement("div");
+    this.listbox.className = "model-combobox-list";
+    this.listbox.id = `model-options-${field.key}`;
+    this.listbox.setAttribute("role", "listbox");
+    this.listbox.hidden = true;
+    this.toggle = document.createElement("button");
+    this.toggle.type = "button";
+    this.toggle.className = "model-combobox-toggle";
+    this.toggle.disabled = input.disabled;
+    this.toggle.setAttribute("aria-label", `Show ${field.label} options`);
+
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-haspopup", "listbox");
+    for (const control of [input, this.toggle]) {
+      control.setAttribute("aria-controls", this.listbox.id);
+      control.setAttribute("aria-expanded", "false");
+    }
+
+    input.addEventListener("click", () => this.open());
+    input.addEventListener("input", () => this.open(input.value));
+    input.addEventListener("keydown", (event) => this.handleKeydown(event));
+    this.toggle.addEventListener("mousedown", (event) => event.preventDefault());
+    this.toggle.addEventListener("click", () => {
+      if (this.isOpen) this.close();
+      else this.open();
+      input.focus();
+    });
+    this.listbox.addEventListener("mousedown", (event) => event.preventDefault());
+    this.listbox.addEventListener("mousemove", (event) => {
+      const optionEl = event.target.closest('[role="option"]');
+      if (optionEl) this.setActive(this.visibleOptions.indexOf(optionEl));
+    });
+    this.listbox.addEventListener("click", (event) => {
+      const optionEl = event.target.closest('[role="option"]');
+      if (optionEl) this.select(optionEl.dataset.value);
+    });
+
+    this.element.append(input, this.toggle, this.listbox);
+    state.modelComboboxes.add(this);
+  }
+
+  get isOpen() {
+    return this.element.classList.contains("open");
+  }
+
+  get values() {
+    return this.fieldType === "optional_model"
+      ? ["None", ...state.modelOptions]
+      : state.modelOptions;
+  }
+
+  get visibleOptions() {
+    return Array.from(this.listbox.querySelectorAll('[role="option"]'));
+  }
+
+  open(query = "") {
+    if (this.input.disabled) return;
+    state.modelComboboxes.forEach((combobox) => {
+      if (combobox !== this) combobox.close();
+    });
+    this.render(query);
+    this.element.classList.add("open");
+    this.listbox.hidden = false;
+    this.setExpanded(true);
+  }
+
+  close() {
+    this.element.classList.remove("open");
+    this.listbox.hidden = true;
+    this.activeIndex = -1;
+    this.input.removeAttribute("aria-activedescendant");
+    this.setExpanded(false);
+  }
+
+  setExpanded(expanded) {
+    for (const control of [this.input, this.toggle]) {
+      control.setAttribute("aria-expanded", String(expanded));
+    }
+  }
+
+  render(query) {
+    this.query = query;
+    const normalizedQuery = query.trim().toLocaleLowerCase();
+    const values = normalizedQuery
+      ? this.values.filter((value) =>
+          value.toLocaleLowerCase().includes(normalizedQuery),
+        )
+      : this.values;
+    this.listbox.innerHTML = "";
+
+    if (values.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "model-combobox-empty";
+      empty.textContent = state.modelOptions.length
+        ? "No matching models. You can still enter a custom slug."
+        : "No discovered models. Refresh models or enter a custom slug.";
+      this.listbox.appendChild(empty);
+      this.activeIndex = -1;
+      this.input.removeAttribute("aria-activedescendant");
+      return;
+    }
+
+    values.forEach((value, index) => {
+      const optionEl = document.createElement("div");
+      optionEl.className = "model-combobox-option";
+      optionEl.id = `${this.listbox.id}-option-${index}`;
+      optionEl.dataset.value = value;
+      optionEl.setAttribute("role", "option");
+      optionEl.textContent = value;
+      this.listbox.appendChild(optionEl);
+    });
+    const selectedIndex = values.indexOf(this.input.value);
+    this.setActive(selectedIndex >= 0 ? selectedIndex : 0, false);
+  }
+
+  setActive(index, scroll = true) {
+    const options = this.visibleOptions;
+    if (options.length === 0) return;
+    this.activeIndex = Math.max(0, Math.min(index, options.length - 1));
+    options.forEach((optionEl, optionIndex) => {
+      const active = optionIndex === this.activeIndex;
+      optionEl.classList.toggle("active", active);
+      optionEl.setAttribute("aria-selected", String(active));
+    });
+    const activeOption = options[this.activeIndex];
+    this.input.setAttribute("aria-activedescendant", activeOption.id);
+    if (scroll) activeOption.scrollIntoView({ block: "nearest" });
+  }
+
+  move(offset) {
+    const count = this.visibleOptions.length;
+    if (count) this.setActive((this.activeIndex + offset + count) % count);
+  }
+
+  select(value) {
+    this.input.value = value;
+    this.input.dispatchEvent(new Event("change", { bubbles: true }));
+    this.close();
+    this.input.focus();
+  }
+
+  handleKeydown(event) {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (this.isOpen) {
+        this.move(event.key === "ArrowDown" ? 1 : -1);
+      } else {
+        this.open();
+        if (event.key === "ArrowUp") {
+          this.setActive(this.visibleOptions.length - 1);
+        }
+      }
+    } else if (this.isOpen && (event.key === "Home" || event.key === "End")) {
+      event.preventDefault();
+      this.setActive(event.key === "Home" ? 0 : this.visibleOptions.length - 1);
+    } else if (this.isOpen && event.key === "Enter") {
+      const active = this.visibleOptions[this.activeIndex];
+      if (active) {
+        event.preventDefault();
+        this.select(active.dataset.value);
+      }
+    } else if (this.isOpen && event.key === "Escape") {
+      event.preventDefault();
+      this.close();
+    } else if (this.isOpen && event.key === "Tab") {
+      this.close();
+    }
+  }
 }
 
 function option(value, label) {
@@ -335,6 +536,12 @@ function option(value, label) {
 
 function readFieldValue(input) {
   if (input.type === "checkbox") return input.checked ? "true" : "false";
+  if (
+    input.dataset.fieldType === "optional_model" &&
+    input.value.trim().toLowerCase() === "none"
+  ) {
+    return "";
+  }
   if (input.dataset.secret === "true" && input.dataset.configured === "true") {
     return input.value ? input.value : MASKED_SECRET;
   }
@@ -434,13 +641,10 @@ async function testProvider(providerId, button) {
         `${result.models.length} models`,
         result.models.slice(0, 3).join(", ") || "No models returned",
       );
-      state.modelOptions = Array.from(
-        new Set([
-          ...state.modelOptions,
-          ...result.models.map((model) => `${providerId}/${model}`),
-        ]),
-      ).sort();
-      syncModelDatalist();
+      setModelOptions([
+        ...state.modelOptions,
+        ...result.models.map((model) => `${providerId}/${model}`),
+      ]);
     } else {
       updateProviderCard(providerId, "offline", result.error_type, result.error_type);
     }
@@ -450,15 +654,60 @@ async function testProvider(providerId, button) {
   }
 }
 
-function syncModelDatalist() {
-  let datalist = byId("model-options");
-  if (!datalist) {
-    datalist = document.createElement("datalist");
-    datalist.id = "model-options";
-    document.body.appendChild(datalist);
+async function hydrateModelOptions() {
+  try {
+    await loadModelOptions();
+  } catch {
+    // Model fields remain editable when optional catalog hydration is unavailable.
   }
-  datalist.innerHTML = "";
-  state.modelOptions.forEach((model) => datalist.appendChild(option(model, model)));
+}
+
+async function loadModelOptions(refresh = false) {
+  const result = await api("/admin/api/models" + (refresh ? "/refresh" : ""), {
+    method: refresh ? "POST" : "GET",
+  });
+  setModelOptions(result.models);
+  return result;
+}
+
+async function refreshModelOptions(button) {
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = "Refreshing";
+  try {
+    const result = await loadModelOptions(true);
+    const failedProviders = result.failed_providers || [];
+    if (failedProviders.length) {
+      const labels = failedProviders.map(providerDisplayName).join(", ");
+      showMessage(
+        `${state.modelOptions.length} models available; could not refresh ${labels}`,
+        "warn",
+      );
+    } else {
+      showMessage(`${state.modelOptions.length} models available`, "ok");
+    }
+  } catch (error) {
+    showMessage(`Could not refresh models: ${error.message}`, "error");
+  } finally {
+    button.disabled = false;
+    button.textContent = original;
+  }
+}
+
+function providerDisplayName(providerId) {
+  const provider = state.config?.provider_status?.find(
+    (candidate) => candidate.provider_id === providerId,
+  );
+  return provider?.display_name || providerId;
+}
+
+function setModelOptions(models) {
+  state.modelOptions = Array.from(
+    new Set(models.filter((model) => typeof model === "string" && model.trim())),
+  ).sort((left, right) => left.localeCompare(right));
+  state.modelComboboxes.forEach((combobox) => {
+    if (combobox.isOpen) combobox.render(combobox.query);
+  });
 }
 
 function showMessage(message, kind = "") {
@@ -469,6 +718,11 @@ function showMessage(message, kind = "") {
 
 byId("validateButton").addEventListener("click", () => validate(true));
 byId("applyButton").addEventListener("click", apply);
+document.addEventListener("pointerdown", (event) => {
+  state.modelComboboxes.forEach((combobox) => {
+    if (combobox.isOpen && !combobox.element.contains(event.target)) combobox.close();
+  });
+});
 
 load().catch((error) => {
   showMessage(error.message, "error");

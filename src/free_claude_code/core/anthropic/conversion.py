@@ -164,6 +164,34 @@ def _assert_no_forbidden_assistant_block(block: Any) -> None:
         )
 
 
+def _openai_system_text(
+    content: Any,
+    *,
+    context: str,
+) -> str | None:
+    """Return OpenAI-compatible system text without silently dropping blocks."""
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        raise OpenAIConversionError(
+            f"OpenAI chat conversion requires {context} content to be text."
+        )
+    if not content:
+        return None
+
+    text_parts: list[str] = []
+    for block in content:
+        block_type = get_block_type(block)
+        if block_type != "text":
+            raise OpenAIConversionError(
+                f"OpenAI chat conversion cannot represent {context} content block "
+                f"{block_type!r} without data loss."
+            )
+        text_parts.append(str(get_block_attr(block, "text", "")))
+
+    return "\n\n".join(text_parts)
+
+
 def _openai_user_image_part(block: Any) -> dict[str, Any]:
     """Convert one Anthropic user image block without performing I/O."""
     source = get_block_attr(block, "source", {})
@@ -189,6 +217,55 @@ def _openai_user_image_part(block: Any) -> dict[str, Any]:
         )
 
     return {"type": "image_url", "image_url": {"url": url}}
+
+
+def _openai_user_content_parts(content: Any) -> list[dict[str, Any]]:
+    """Return an owned content-part list for one converted user message."""
+    if isinstance(content, str):
+        return [{"type": "text", "text": content}]
+    if isinstance(content, list) and all(isinstance(part, dict) for part in content):
+        return deepcopy(content)
+    raise OpenAIConversionError(
+        "OpenAI chat conversion produced unsupported user message content."
+    )
+
+
+def _merge_openai_user_content(first: Any, second: Any) -> str | list[dict[str, Any]]:
+    """Combine adjacent user content while preserving multimodal part order."""
+    if isinstance(first, str) and isinstance(second, str):
+        return f"{first}\n\n{second}"
+
+    first_parts = _openai_user_content_parts(first)
+    second_parts = _openai_user_content_parts(second)
+    first_ends_in_text = bool(first_parts) and first_parts[-1].get("type") == "text"
+    second_starts_with_text = (
+        bool(second_parts) and second_parts[0].get("type") == "text"
+    )
+    if first_ends_in_text and second_starts_with_text:
+        first_text = first_parts[-1].get("text", "")
+        second_text = second_parts.pop(0).get("text", "")
+        first_parts[-1]["text"] = f"{first_text}\n\n{second_text}"
+    return [*first_parts, *second_parts]
+
+
+def _coalesce_openai_user_messages(
+    messages: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Combine adjacent user messages after transcript ordering is complete."""
+    result: list[dict[str, Any]] = []
+    for message in messages:
+        if (
+            message.get("role") == "user"
+            and result
+            and result[-1].get("role") == "user"
+        ):
+            previous = result[-1]
+            previous["content"] = _merge_openai_user_content(
+                previous.get("content"), message.get("content")
+            )
+            continue
+        result.append(message)
+    return result
 
 
 class _OpenAIChatHistoryLedger:
@@ -354,7 +431,7 @@ class AnthropicToOpenAIConverter:
                 else:
                     ledger.add_tool_turn(segment)
 
-        return ledger.finish()
+        return _coalesce_openai_user_messages(ledger.finish())
 
     @staticmethod
     def _convert_message_to_segments(
@@ -364,6 +441,18 @@ class AnthropicToOpenAIConverter:
         reasoning_content: str | None,
         reasoning_replay: ReasoningReplayMode,
     ) -> list[_TranscriptSegment]:
+        if role == "system":
+            system_text = _openai_system_text(
+                content,
+                context="an inline Anthropic system message",
+            )
+            if system_text is None:
+                raise OpenAIConversionError(
+                    "OpenAI chat conversion requires an inline Anthropic system "
+                    "message to contain text."
+                )
+            # Reserve the downstream system role for request.system at index zero.
+            return [_PlainSegment([{"role": "user", "content": system_text}])]
         if role == "assistant" and isinstance(content, list):
             if (first_i := _index_first_tool_use(content)) is not None:
                 for block in content:
@@ -602,17 +691,17 @@ class AnthropicToOpenAIConverter:
 
     @staticmethod
     def convert_system_prompt(system: Any) -> dict[str, str] | None:
-        if isinstance(system, str):
-            return {"role": "system", "content": system}
+        if system is None:
+            return None
+        system_text = _openai_system_text(
+            system,
+            context="the top-level Anthropic system prompt",
+        )
+        if system_text is None:
+            return None
         if isinstance(system, list):
-            text_parts = [
-                get_block_attr(block, "text", "")
-                for block in system
-                if get_block_type(block) == "text"
-            ]
-            if text_parts:
-                return {"role": "system", "content": "\n\n".join(text_parts).strip()}
-        return None
+            system_text = system_text.strip()
+        return {"role": "system", "content": system_text}
 
 
 def build_base_request_body(
