@@ -104,7 +104,7 @@ def test_install_sh_validates_minimum_uv_version() -> None:
     text = _script_text("install.sh")
     validate_body = _braced_body(text, "validate_uv_version()")
 
-    assert 'MIN_UV_VERSION="0.11.0"' in text
+    assert 'MIN_UV_VERSION="0.11.16"' in text
     assert "uv self version --short" in text
     assert "version_ge" in validate_body
     assert "uv $MIN_UV_VERSION or newer is required" in validate_body
@@ -202,7 +202,7 @@ def test_install_ps1_validates_minimum_uv_version() -> None:
     validate_body = _braced_body(text, "function Assert-MinUvVersion")
     get_version_body = _braced_body(text, "function Get-InstalledUvVersion")
 
-    assert '$MinUvVersion = "0.11.0"' in text
+    assert '$MinUvVersion = "0.11.16"' in text
     assert '"self", "version", "--short"' in text
     assert "Convert-UvVersionOutput $selfVersionProbe.Output" in get_version_body
     assert "Convert-UvVersionOutput $versionProbe.Output" in get_version_body

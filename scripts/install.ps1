@@ -14,7 +14,7 @@ $ErrorActionPreference = "Stop"
 
 $RepoGitUrl = "git+https://github.com/m-faizan-tariq/free-claude-code-enhanced.git"
 $PythonVersion = "3.14.0"
-$MinUvVersion = "0.11.0"
+$MinUvVersion = "0.11.16"
 $UvInstallUrl = "https://astral.sh/uv/install.ps1"
 
 function Show-Usage {

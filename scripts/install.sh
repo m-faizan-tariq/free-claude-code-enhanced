@@ -3,7 +3,7 @@ set -eu
 
 REPO_GIT_URL="git+https://github.com/m-faizan-tariq/free-claude-code-enhanced.git"
 PYTHON_VERSION="3.14.0"
-MIN_UV_VERSION="0.11.0"
+MIN_UV_VERSION="0.11.16"
 UV_INSTALL_URL="https://astral.sh/uv/install.sh"
 
 dry_run=0
